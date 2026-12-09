@@ -1,5 +1,7 @@
 # FieldWarden
 
+[![CI](https://github.com/Kaazmo7/fieldwarden/actions/workflows/ci.yml/badge.svg)](https://github.com/Kaazmo7/fieldwarden/actions/workflows/ci.yml)
+
 A host-based endpoint detection agent for OT/ICS environments. Five
 detectors, each modeled on a real, publicly documented ICS intrusion
 (TRITON/TRISIS, EKANS/Snake ransomware, INCONTROLLER/PIPEDREAM), running
@@ -80,7 +82,8 @@ every poll tick surfaces it exactly once.
 ([`src/telemetry/mod.rs`](src/telemetry/mod.rs)) is a three-method trait with
 exactly one implementation per source today, all Linux (`ProcessSource`
 polls `/proc`, `FileSource` wraps inotify, `NetworkSource` polls
-`/proc/net/tcp` and `/proc/net/udp`). A Windows deployment needs an
+`/proc/net/tcp` and `/proc/net/udp`, ignoring listening and TIME_WAIT
+sockets). A Windows deployment needs an
 `EtwProcessSource` (the Process-Start/-Stop ETW providers) and an
 `EtwFileSource` (the FileIO ETW provider or a minifilter) behind the same
 trait -- nothing in `events.rs`, `detectors/`, or `engine.rs` would change.
@@ -128,11 +131,12 @@ otherwise.
 
 ## Testing
 
-31 tests: fast unit tests per detector against synthetic `HostEvent`
+32 tests (31 unit tests in `src/`, 1 end-to-end): fast unit tests per detector against synthetic `HostEvent`
 sequences (including benign-traffic false-positive checks), real
 integration tests per telemetry source that spawn actual child processes,
 write actual files, and open actual sockets and assert `/proc`/inotify
-genuinely observed them, and one full-stack end-to-end test that runs the
+genuinely observed them, and one full-stack end-to-end test
+([`tests/demo_end_to_end.rs`](tests/demo_end_to_end.rs)) that runs the
 exact same code path as `fieldwarden demo` and asserts all 5 detectors fire
 with their documented MITRE ATT&CK for ICS technique IDs. Nothing is mocked.
 

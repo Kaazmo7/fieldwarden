@@ -9,6 +9,9 @@
 //! pairs (`0100007F` -> bytes `01 00 00 7F` -> address `7F.00.00.01` =
 //! `127.0.0.1`); the port is a plain big-endian `u16`.
 //!
+//! Only sockets with a live peer (established / SYN_SENT TCP, connected UDP)
+//! are reported; listening, TIME_WAIT and unconnected sockets are skipped.
+//!
 //! pid attribution reuses the same `/proc/[pid]/fd` scan idea as the file
 //! source: `/proc/[pid]/fd/N` for an open socket is a symlink to
 //! `socket:[INODE]`, and `/proc/net/tcp`'s last-but-several column is that
@@ -77,6 +80,9 @@ impl NetworkSource {
                 continue;
             };
             let inode = fields[9];
+            if !is_connection_state(proto, fields[3]) {
+                continue;
+            }
             let pid = inode_map.get(inode).copied();
             out.push(NetworkEvent {
                 ts,
@@ -113,6 +119,18 @@ impl TelemetrySource for NetworkSource {
             }
         }
         Ok(events)
+    }
+}
+
+/// `/proc/net/{tcp,udp}` lists every socket, not just connections: listening
+/// sockets (TCP 0A), TIME_WAIT (TCP 06) and unconnected UDP (07) sockets have
+/// no live peer. TIME_WAIT rows also carry inode 0, so they can't be
+/// attributed to a pid and get grouped by local address, which turns a busy
+/// local server's closed connections into a false recon alert.
+fn is_connection_state(proto: Proto, st: &str) -> bool {
+    match proto {
+        Proto::Tcp => matches!(st, "01" | "02"), // ESTABLISHED, SYN_SENT
+        Proto::Udp => st == "01",                // connected UDP socket
     }
 }
 
@@ -163,6 +181,20 @@ mod tests {
             Some("12345".to_string())
         );
         assert_eq!(parse_socket_inode("/dev/null"), None);
+    }
+
+    #[test]
+    fn listening_and_time_wait_rows_are_skipped() {
+        let raw = "\
+  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0100007F:9CED 0100007F:1F90 01 00000000:00000000 00:00000000 00000000  1000        0 192250 1 0000000047f277c5 100 0 0 10 0
+   1: 0100007F:9CEE 0100007F:01F6 02 00000000:00000000 01:00000064 00000000  1000        0 192251 1 0000000047f277c6 100 0 0 10 0
+   2: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 192252 1 0000000047f277c7 100 0 0 10 0
+   3: 0100007F:17C1 0100007F:A1B2 06 00000000:00000000 03:00001770 00000000     0        0 0 3 0000000047f277c8
+";
+        let events = NetworkSource::parse_table(raw, Proto::Tcp, &HashMap::new());
+        let remote_ports: Vec<u16> = events.iter().map(|e| e.remote_addr.port()).collect();
+        assert_eq!(remote_ports, vec![8080, 502]);
     }
 
     #[test]
