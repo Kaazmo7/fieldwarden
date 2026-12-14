@@ -16,7 +16,7 @@ path = "src/lib.rs"
 [dependencies]
 # Safe wrappers around the Linux syscalls we drive by hand (inotify, signals, /proc reads) --
 # not a monitoring framework. Telemetry parsing (/proc/[pid]/stat, /proc/net/tcp, etc.) is our own.
-nix = { version = "0.29", features = ["inotify", "signal", "fs", "process"] }
+nix = { version = "0.32", features = ["inotify", "signal", "fs", "process"] }
 # Cryptographic primitive (masquerade detector hashes candidate binaries) -- not domain logic.
 sha2 = "0.10"
 # CLI argument parsing -- not domain logic.
